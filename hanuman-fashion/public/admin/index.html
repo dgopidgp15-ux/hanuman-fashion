@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hanuman Fashion Admin</title>
+  <link rel="stylesheet" href="/admin/admin.css">
+</head>
+<body>
+  <!-- Login Screen -->
+  <div class="login" id="login">
+    <div class="box">
+      <h1>Hanuman Fashion</h1>
+      <p style="color:#777;margin:0 0 16px;">Admin Panel</p>
+      <input id="user" placeholder="Username (admin)">
+      <input id="pass" type="password" placeholder="Password (admin123)">
+      <button style="width:100%;margin-top:10px;" onclick="login()">Login to Dashboard</button>
+      <div style="text-align:center;margin-top:12px;">
+        <button class="linkbtn" onclick="showForgot()">Forgot password?</button>
+      </div>
+      <small>Default credentials: <b>admin</b> / <b>admin123</b></small>
+    </div>
+
+    <div class="box hidden" id="forgot">
+      <h1>Reset Password</h1>
+      <p style="color:#777;margin:0 0 16px;">Use your admin recovery PIN.</p>
+      <input id="fuser" placeholder="Username">
+      <input id="pin" type="password" placeholder="Recovery PIN (7036373089)">
+      <input id="newpass" type="password" placeholder="New password (6+ characters)">
+      <button style="width:100%;margin-top:10px;" onclick="forgotPassword()">Reset password</button>
+      <div style="text-align:center;margin-top:12px;">
+        <button class="secondary" onclick="showLogin()" style="width:100%;">Back to login</button>
+      </div>
+      <small>Default Recovery PIN: <b>7036373089</b></small>
+    </div>
+  </div>
+
+  <!-- Main Admin Dashboard -->
+  <main id="app" class="hidden">
+    <header>
+      <div class="header-left">
+        <b>HANUMAN FASHION</b>
+        <a href="/" target="_blank" class="store-link">View Store ↗</a>
+      </div>
+      <button onclick="logout()">Logout</button>
+    </header>
+
+    <section>
+      <div class="head">
+        <div>
+          <h1>Dashboard</h1>
+          <p>Manage your store products, product images, and orders.</p>
+        </div>
+        <button onclick="showForm()">+ Add New Product</button>
+      </div>
+
+      <div class="stats">
+        <div>
+          <small>Total Products</small>
+          <b id="count">0</b>
+        </div>
+        <div>
+          <small>Total Orders</small>
+          <b id="orders">0</b>
+        </div>
+        <div>
+          <small>Store Status</small>
+          <b style="color:#16a34a;">● LIVE</b>
+        </div>
+      </div>
+
+      <!-- Add / Edit Product Form Panel -->
+      <div id="form" class="panel hidden">
+        <h2 id="formTitle">Add New Product</h2>
+        <input id="pid" type="hidden">
+
+        <div class="form-grid">
+          <div class="form-group full-col">
+            <label for="name">Product Name *</label>
+            <input id="name" placeholder="e.g. Elegant Floral Anarkali Kurti" required>
+          </div>
+
+          <div class="form-group">
+            <label for="category">Category</label>
+            <input id="category" list="categoryList" placeholder="Select or type category">
+            <datalist id="categoryList">
+              <option value="Kurtis">
+              <option value="Sarees">
+              <option value="Western Wear">
+              <option value="New Arrivals">
+              <option value="Co-ord Sets">
+              <option value="Festive Wear">
+            </datalist>
+          </div>
+
+          <div class="form-group">
+            <label for="sizes">Available Sizes (comma separated)</label>
+            <input id="sizes" placeholder="e.g. S, M, L, XL or Free Size">
+          </div>
+
+          <div class="form-group">
+            <label for="price">Selling Price (₹) *</label>
+            <input id="price" type="number" placeholder="899" oninput="autoCalcDiscount()">
+          </div>
+
+          <div class="form-group">
+            <label for="oldPrice">Original / MRP Price (₹)</label>
+            <input id="oldPrice" type="number" placeholder="1199" oninput="autoCalcDiscount()">
+          </div>
+
+          <div class="form-group">
+            <label for="discount">Discount %</label>
+            <input id="discount" type="number" placeholder="25">
+          </div>
+
+          <div class="form-group">
+            <label for="stock">Stock Quantity *</label>
+            <input id="stock" type="number" placeholder="20" value="10">
+          </div>
+
+          <!-- Product Image Integration -->
+          <div class="form-group full-col">
+            <label>Product Image *</label>
+            <div class="image-section">
+              <div class="image-preview-box">
+                <img id="imagePreview" src="" alt="Product Preview" onerror="onPreviewError()">
+                <div id="previewPlaceholder" class="preview-placeholder">No image selected</div>
+              </div>
+              <div class="upload-controls">
+                <div>
+                  <label class="file-btn">
+                    <input type="file" id="imageFileInput" accept="image/*" onchange="uploadImageFile(event)">
+                    📁 Upload Image from Computer
+                  </label>
+                  <span id="uploadStatus" class="upload-status"></span>
+                </div>
+                <div>
+                  <small style="color:#777;display:block;margin-bottom:4px;">Or paste an image web URL:</small>
+                  <input id="image" placeholder="https://images.unsplash.com/... or /uploads/..." oninput="updateImagePreview(this.value)">
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-actions">
+          <button id="saveBtn" onclick="saveProduct()">Save Product</button>
+          <button class="secondary" onclick="hideForm()">Cancel</button>
+        </div>
+      </div>
+
+      <!-- Products Management Table -->
+      <div class="panel">
+        <h2>Products List</h2>
+        <table>
+          <thead>
+            <tr>
+              <th style="width:70px;">Image</th>
+              <th>Product Details</th>
+              <th>Category</th>
+              <th>Price</th>
+              <th>Stock</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+
+      <!-- Recent Orders Panel -->
+      <div class="panel">
+        <h2>Recent Orders</h2>
+        <div id="orderRows"></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/admin/admin.js"></script>
+</body>
+</html>

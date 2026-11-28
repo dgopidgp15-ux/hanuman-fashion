@@ -1,0 +1,7 @@
+{
+  "name": "hanuman-fashion-workspace",
+  "version": "1.0.0",
+  "scripts": {
+    "start": "node hanuman-fashion/server.js"
+  }
+}

@@ -1,0 +1,61 @@
+[
+  {
+    "id": "HF002",
+    "name": "Classic Denim Jacket",
+    "category": "Western Wear",
+    "price": 1299,
+    "oldPrice": 1599,
+    "discount": 19,
+    "image": "https://images.unsplash.com/photo-1543076447-215ad9ba6923?auto=format&fit=crop&w=700&q=80",
+    "sizes": [
+      "M",
+      "L",
+      "XL"
+    ],
+    "stock": 12
+  },
+  {
+    "id": "HF003",
+    "name": "Festive Silk Saree",
+    "category": "Sarees",
+    "price": 1899,
+    "oldPrice": 2499,
+    "discount": 24,
+    "image": "https://images.unsplash.com/photo-1610030469983-98e550d6193c?auto=format&fit=crop&w=700&q=80",
+    "sizes": [
+      "Free Size"
+    ],
+    "stock": 8
+  },
+  {
+    "id": "HF004",
+    "name": "Trendy Co-ord Set",
+    "category": "New Arrivals",
+    "price": 1499,
+    "oldPrice": 1999,
+    "discount": 25,
+    "image": "https://images.unsplash.com/photo-1529139574466-a303027c1d8b?auto=format&fit=crop&w=700&q=80",
+    "sizes": [
+      "S",
+      "M",
+      "L"
+    ],
+    "stock": 15
+  },
+  {
+    "stock": 25,
+    "sizes": [
+      "S",
+      "M",
+      "L",
+      "XL"
+    ],
+    "discount": 29,
+    "category": "Kurtis",
+    "price": 1199,
+    "name": "Royal Embroidered Kurti",
+    "image": "/uploads/prod_1792061585668_7a6aa06e.png",
+    "oldPrice": 1699,
+    "id": "HF5261D8"
+  }
+]
