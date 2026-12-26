@@ -2,6 +2,7 @@
   "name": "hanuman-fashion-workspace",
   "version": "1.0.0",
   "scripts": {
+    "build": "npm --prefix hanuman-fashion ci",
     "start": "node hanuman-fashion/server.js"
   },
   "engines": {

@@ -1,14 +1,12 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const url = require('url');
 const crypto = require('crypto');
 const store = require('./db');
 
 const ROOT = __dirname;
 const PUB = path.join(ROOT, 'public');
-const UPLOADS = path.join(PUB, 'uploads');
-if (!fs.existsSync(UPLOADS)) fs.mkdirSync(UPLOADS, { recursive: true });
+const MAX_BODY_BYTES = 10 * 1024 * 1024;
 
 async function adminOk(req) {
   const h = req.headers.authorization || '';
@@ -25,12 +23,13 @@ const mime = {
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
+  '.gif': 'image/gif',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon'
 };
 
-function send(res, status, data, type = 'application/json') {
-  res.writeHead(status, { 'Content-Type': type, 'Access-Control-Allow-Origin': '*' });
+function send(res, status, data, type = 'application/json', extraHeaders = {}) {
+  res.writeHead(status, { 'Content-Type': type, 'Access-Control-Allow-Origin': '*', ...extraHeaders });
   if (Buffer.isBuffer(data) || typeof data === 'string') {
     res.end(data);
   } else {
@@ -40,17 +39,35 @@ function send(res, status, data, type = 'application/json') {
 
 function body(req) {
   return new Promise((resolve, reject) => {
-    let s = '';
-    req.on('data', c => s += c);
-    req.on('end', () => {
-      try { resolve(s ? JSON.parse(s) : {}); } catch (e) { reject(e); }
+    const chunks = [];
+    let total = 0;
+    req.on('data', c => {
+      total += c.length;
+      if (total > MAX_BODY_BYTES) {
+        const err = new Error('Request payload too large.');
+        err.statusCode = 413;
+        reject(err);
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
     });
+    req.on('end', () => {
+      try {
+        const s = Buffer.concat(chunks).toString('utf8');
+        resolve(s ? JSON.parse(s) : {});
+      } catch (e) {
+        e.statusCode = 400;
+        reject(e);
+      }
+    });
+    req.on('error', reject);
   });
 }
 
 const server = http.createServer(async (req, res) => {
-  const u = url.parse(req.url, true);
-  const p = u.pathname;
+  const u = new URL(req.url, 'http://localhost');
+  const p = decodeURIComponent(u.pathname);
 
   try {
     if (p === '/api/health' && req.method === 'GET') {
@@ -166,22 +183,35 @@ const server = http.createServer(async (req, res) => {
       if (!x.data) return send(res, 400, { error: 'No image data provided' });
       let buffer;
       let ext = '.jpg';
+      let contentType = 'image/jpeg';
       const imgMatch = x.data.match(/^data:([A-Za-z-+\/]+);base64,(.+)$/);
       if (imgMatch) {
         const mimeType = imgMatch[1].toLowerCase();
         buffer = Buffer.from(imgMatch[2], 'base64');
-        if (mimeType.includes('png')) ext = '.png';
-        else if (mimeType.includes('webp')) ext = '.webp';
-        else if (mimeType.includes('gif')) ext = '.gif';
-        else if (mimeType.includes('svg')) ext = '.svg';
-        else if (mimeType.includes('jpeg') || mimeType.includes('jpg')) ext = '.jpg';
+        if (mimeType.includes('png')) { ext = '.png'; contentType = 'image/png'; }
+        else if (mimeType.includes('webp')) { ext = '.webp'; contentType = 'image/webp'; }
+        else if (mimeType.includes('gif')) { ext = '.gif'; contentType = 'image/gif'; }
+        else if (mimeType.includes('svg')) { ext = '.svg'; contentType = 'image/svg+xml'; }
+        else if (mimeType.includes('jpeg') || mimeType.includes('jpg')) { ext = '.jpg'; contentType = 'image/jpeg'; }
       } else {
         buffer = Buffer.from(x.data, 'base64');
         if (x.filename) ext = path.extname(x.filename).toLowerCase() || '.jpg';
+        contentType = mime[ext] || 'image/jpeg';
       }
       const fname = 'prod_' + Date.now() + '_' + crypto.randomBytes(4).toString('hex') + ext;
-      fs.writeFileSync(path.join(UPLOADS, fname), buffer);
+      await store.saveUpload({ filename: fname, contentType, buffer });
       return send(res, 200, { url: '/uploads/' + fname, filename: fname });
+    }
+
+    const upMatch = p.match(/^\/uploads\/([^/]+)$/);
+    if (upMatch && req.method === 'GET') {
+      const filename = path.basename(upMatch[1]);
+      const uploaded = await store.getUpload(filename);
+      if (uploaded) {
+        return send(res, 200, uploaded.data, uploaded.contentType, {
+          'Cache-Control': 'public, max-age=31536000, immutable'
+        });
+      }
     }
 
     const file = p === '/' ? '/index.html' : p;
@@ -192,7 +222,7 @@ const server = http.createServer(async (req, res) => {
     }
     send(res, 200, fs.readFileSync(fp), mime[path.extname(fp).toLowerCase()] || 'application/octet-stream');
   } catch (e) {
-    send(res, 500, { error: e.message });
+    send(res, e.statusCode || 500, { error: e.message });
   }
 });
 
@@ -204,6 +234,23 @@ async function start() {
     console.log(`Hanuman Fashion: http://localhost:${PORT} and http://127.0.0.1:${PORT} (db: ${store.getMode()})`);
   });
 }
+
+let shuttingDown = false;
+async function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`\nReceived ${signal}, shutting down...`);
+  server.close(async () => {
+    try {
+      await store.closeDb();
+    } finally {
+      process.exit(0);
+    }
+  });
+}
+
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
 
 start().catch(err => {
   console.error('[DB] Failed to start server:', err);

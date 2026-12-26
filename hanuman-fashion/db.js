@@ -4,7 +4,19 @@ const crypto = require('crypto');
 
 const ROOT = __dirname;
 const DATA_DIR = path.join(ROOT, 'data');
+const UPLOADS_DIR = path.join(ROOT, 'public', 'uploads');
 const ENV_FILE = path.join(ROOT, '.env');
+
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+
+const EXT_TO_MIME = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.svg': 'image/svg+xml'
+};
 
 const SEED_PRODUCTS = [
   { id: 'HF001', name: 'Elegant Floral Kurti', category: 'Kurtis', price: 899, oldPrice: 1199, discount: 25, image: 'https://images.unsplash.com/photo-1583391733956-6c78276477e2?auto=format&fit=crop&w=700&q=80', sizes: ['S', 'M', 'L', 'XL'], stock: 20 },
@@ -71,11 +83,6 @@ function readJsonFile(filename, fallback) {
   return JSON.parse(raw);
 }
 
-function writeJsonFile(filename, data) {
-  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.writeFileSync(path.join(DATA_DIR, filename), JSON.stringify(data, null, 2), 'utf8');
-}
-
 function pickDbName(uri) {
   if (process.env.MONGODB_DB && process.env.MONGODB_DB.trim()) {
     return process.env.MONGODB_DB.trim();
@@ -88,23 +95,15 @@ function pickDbName(uri) {
   return 'hanuman_fashion';
 }
 
-let mode = 'json';
+let mode = 'disconnected';
 let client = null;
 let database = null;
-const memorySessions = new Set();
 
 async function initDb() {
-  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
   const uri = (process.env.MONGODB_URI || '').trim();
 
   if (!uri) {
-    mode = 'json';
-    if (!fs.existsSync(path.join(DATA_DIR, 'admin.json'))) writeJsonFile('admin.json', DEFAULT_ADMIN);
-    if (!fs.existsSync(path.join(DATA_DIR, 'products.json'))) writeJsonFile('products.json', SEED_PRODUCTS);
-    if (!fs.existsSync(path.join(DATA_DIR, 'orders.json'))) writeJsonFile('orders.json', []);
-    console.warn('[DB] MONGODB_URI is not set — running with temporary local JSON files in data/.');
-    console.warn('[DB] Add MONGODB_URI to your .env file to switch to MongoDB.');
-    return { mode };
+    throw new Error('MONGODB_URI is required. Set it in hanuman-fashion/.env or your host environment variables.');
   }
 
   const { MongoClient } = require('mongodb');
@@ -118,6 +117,7 @@ async function initDb() {
   const ordersCol = database.collection('orders');
   const adminsCol = database.collection('admins');
   const sessionsCol = database.collection('sessions');
+  const uploadsCol = database.collection('uploads');
 
   await Promise.all([
     productsCol.createIndex({ id: 1 }, { unique: true }),
@@ -125,10 +125,11 @@ async function initDb() {
     ordersCol.createIndex({ createdAt: -1 }),
     adminsCol.createIndex({ username: 1 }, { unique: true }),
     sessionsCol.createIndex({ token: 1 }, { unique: true }),
-    sessionsCol.createIndex({ createdAt: 1 }, { expireAfterSeconds: 60 * 60 * 24 * 7 })
+    sessionsCol.createIndex({ createdAt: 1 }, { expireAfterSeconds: 60 * 60 * 24 * 7 }),
+    uploadsCol.createIndex({ filename: 1 }, { unique: true })
   ]);
 
-  // Seed empty collections from existing JSON files so no local data is lost
+  // One-time seed for empty collections in a brand-new database
   if ((await productsCol.countDocuments()) === 0) {
     const seedProducts = readJsonFile('products.json', SEED_PRODUCTS);
     if (Array.isArray(seedProducts) && seedProducts.length) {
@@ -159,6 +160,27 @@ async function initDb() {
     console.log(`[DB] Seeded admin account "${username}" into MongoDB (password & PIN hashed).`);
   }
 
+  // Migrate any local /uploads/* images referenced by products into MongoDB
+  const productsWithUploads = await productsCol
+    .find({ image: { $regex: '^/uploads/' } }, { projection: { _id: 0, image: 1 } })
+    .toArray();
+  for (const prod of productsWithUploads) {
+    const filename = path.basename(prod.image);
+    const fp = path.join(UPLOADS_DIR, filename);
+    if (!fs.existsSync(fp)) continue;
+    const exists = await uploadsCol.findOne({ filename }, { projection: { _id: 1 } });
+    if (exists) continue;
+    const buffer = fs.readFileSync(fp);
+    if (buffer.length > MAX_UPLOAD_BYTES) continue;
+    const ext = path.extname(filename).toLowerCase();
+    await saveUpload({
+      filename,
+      contentType: EXT_TO_MIME[ext] || 'image/jpeg',
+      buffer
+    });
+    console.log(`[DB] Migrated image "${filename}" into MongoDB uploads collection.`);
+  }
+
   console.log(`[DB] Connected to MongoDB database "${dbName}".`);
   return { mode, dbName };
 }
@@ -168,10 +190,7 @@ function getMode() {
 }
 
 async function getProducts() {
-  if (mode === 'mongodb') {
-    return database.collection('products').find({}, { projection: { _id: 0 } }).toArray();
-  }
-  return readJsonFile('products.json', SEED_PRODUCTS);
+  return database.collection('products').find({}, { projection: { _id: 0 } }).toArray();
 }
 
 async function createProduct(product) {
@@ -184,14 +203,7 @@ async function createProduct(product) {
     discount: +(product.discount || 0)
   };
   delete clean._id;
-
-  if (mode === 'mongodb') {
-    await database.collection('products').insertOne({ ...clean });
-    return clean;
-  }
-  const list = readJsonFile('products.json', SEED_PRODUCTS);
-  list.push(clean);
-  writeJsonFile('products.json', list);
+  await database.collection('products').insertOne({ ...clean });
   return clean;
 }
 
@@ -199,44 +211,24 @@ async function updateProduct(id, patch) {
   const cleanPatch = { ...patch };
   delete cleanPatch._id;
   delete cleanPatch.id;
-
-  if (mode === 'mongodb') {
-    const result = await database.collection('products').findOneAndUpdate(
-      { id },
-      { $set: cleanPatch },
-      { returnDocument: 'after', projection: { _id: 0 } }
-    );
-    return result || null;
-  }
-  const list = readJsonFile('products.json', SEED_PRODUCTS);
-  const idx = list.findIndex(x => x.id === id);
-  if (idx < 0) return null;
-  list[idx] = { ...list[idx], ...cleanPatch };
-  writeJsonFile('products.json', list);
-  return list[idx];
+  const result = await database.collection('products').findOneAndUpdate(
+    { id },
+    { $set: cleanPatch },
+    { returnDocument: 'after', projection: { _id: 0 } }
+  );
+  return result || null;
 }
 
 async function deleteProduct(id) {
-  if (mode === 'mongodb') {
-    const result = await database.collection('products').deleteOne({ id });
-    return result.deletedCount > 0;
-  }
-  const list = readJsonFile('products.json', SEED_PRODUCTS);
-  const idx = list.findIndex(x => x.id === id);
-  if (idx < 0) return false;
-  list.splice(idx, 1);
-  writeJsonFile('products.json', list);
-  return true;
+  const result = await database.collection('products').deleteOne({ id });
+  return result.deletedCount > 0;
 }
 
 async function getOrders() {
-  if (mode === 'mongodb') {
-    return database.collection('orders')
-      .find({}, { projection: { _id: 0 } })
-      .sort({ createdAt: -1 })
-      .toArray();
-  }
-  return readJsonFile('orders.json', []);
+  return database.collection('orders')
+    .find({}, { projection: { _id: 0 } })
+    .sort({ createdAt: -1 })
+    .toArray();
 }
 
 async function createOrder(data) {
@@ -247,22 +239,12 @@ async function createOrder(data) {
     ...data
   };
   delete order._id;
-
-  if (mode === 'mongodb') {
-    await database.collection('orders').insertOne({ ...order });
-    return order;
-  }
-  const list = readJsonFile('orders.json', []);
-  list.unshift(order);
-  writeJsonFile('orders.json', list);
+  await database.collection('orders').insertOne({ ...order });
   return order;
 }
 
 async function getAdmin() {
-  if (mode === 'mongodb') {
-    return database.collection('admins').findOne({}, { projection: { _id: 0 } });
-  }
-  return readJsonFile('admin.json', DEFAULT_ADMIN);
+  return database.collection('admins').findOne({}, { projection: { _id: 0 } });
 }
 
 function verifyAdminPassword(plain, admin) {
@@ -276,50 +258,78 @@ function verifyAdminPin(plain, admin) {
 }
 
 async function updateAdminCredentials(username, { newPassword, newRecoveryPin }) {
-  if (mode === 'mongodb') {
-    const updates = { updatedAt: new Date().toISOString() };
-    if (newPassword) updates.password = hashSecret(newPassword);
-    if (newRecoveryPin) updates.recoveryPin = hashSecret(normalizePin(newRecoveryPin));
-    await database.collection('admins').updateOne({ username }, { $set: updates });
-    return;
-  }
-  const admin = readJsonFile('admin.json', DEFAULT_ADMIN);
-  if (newPassword) admin.password = newPassword;
-  if (newRecoveryPin) admin.recoveryPin = normalizePin(newRecoveryPin);
-  writeJsonFile('admin.json', admin);
+  const updates = { updatedAt: new Date().toISOString() };
+  if (newPassword) updates.password = hashSecret(newPassword);
+  if (newRecoveryPin) updates.recoveryPin = hashSecret(normalizePin(newRecoveryPin));
+  await database.collection('admins').updateOne({ username }, { $set: updates });
 }
 
 async function createSession(username) {
   const token = crypto.randomBytes(24).toString('hex');
-  if (mode === 'mongodb') {
-    await database.collection('sessions').insertOne({
-      token,
-      username,
-      createdAt: new Date()
-    });
-    return token;
-  }
-  memorySessions.add(token);
+  await database.collection('sessions').insertOne({
+    token,
+    username,
+    createdAt: new Date()
+  });
   return token;
 }
 
 async function hasSession(token) {
   if (!token) return false;
-  if (mode === 'mongodb') {
-    const doc = await database.collection('sessions').findOne({ token }, { projection: { _id: 1 } });
-    return !!doc;
-  }
-  return memorySessions.has(token);
+  const doc = await database.collection('sessions').findOne({ token }, { projection: { _id: 1 } });
+  return !!doc;
 }
 
 async function clearSessions(keepToken) {
-  if (mode === 'mongodb') {
-    const filter = keepToken ? { token: { $ne: keepToken } } : {};
-    await database.collection('sessions').deleteMany(filter);
-    return;
+  const filter = keepToken ? { token: { $ne: keepToken } } : {};
+  await database.collection('sessions').deleteMany(filter);
+}
+
+async function saveUpload({ filename, contentType, buffer }) {
+  if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+    const err = new Error('Empty image data.');
+    err.statusCode = 400;
+    throw err;
   }
-  memorySessions.clear();
-  if (keepToken) memorySessions.add(keepToken);
+  if (buffer.length > MAX_UPLOAD_BYTES) {
+    const err = new Error('Image must be 5 MB or smaller.');
+    err.statusCode = 413;
+    throw err;
+  }
+  await database.collection('uploads').updateOne(
+    { filename },
+    {
+      $setOnInsert: {
+        filename,
+        contentType: contentType || 'image/jpeg',
+        data: buffer,
+        size: buffer.length,
+        createdAt: new Date()
+      }
+    },
+    { upsert: true }
+  );
+  return { filename, size: buffer.length, contentType: contentType || 'image/jpeg' };
+}
+
+async function getUpload(filename) {
+  const doc = await database.collection('uploads').findOne({ filename }, { projection: { _id: 0 } });
+  if (!doc || !doc.data) return null;
+  let data;
+  if (Buffer.isBuffer(doc.data)) {
+    data = doc.data;
+  } else if (typeof doc.data.length === 'function' && typeof doc.data.read === 'function') {
+    data = doc.data.read(0, doc.data.length());
+  } else if (doc.data.buffer) {
+    data = Buffer.from(doc.data.buffer, doc.data.byteOffset || 0, doc.data.position ?? doc.data.byteLength);
+  } else {
+    data = Buffer.from(doc.data);
+  }
+  return {
+    filename: doc.filename,
+    contentType: doc.contentType || 'application/octet-stream',
+    data: Buffer.isBuffer(data) ? data : Buffer.from(data)
+  };
 }
 
 async function closeDb() {
@@ -327,6 +337,7 @@ async function closeDb() {
     await client.close();
     client = null;
   }
+  mode = 'disconnected';
 }
 
 module.exports = {
@@ -346,5 +357,7 @@ module.exports = {
   createSession,
   hasSession,
   clearSessions,
+  saveUpload,
+  getUpload,
   closeDb
 };

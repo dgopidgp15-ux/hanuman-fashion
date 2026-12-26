@@ -3,7 +3,7 @@ services:
     name: hanuman-fashion
     runtime: node
     plan: free
-    buildCommand: ""
+    buildCommand: npm --prefix hanuman-fashion ci
     startCommand: npm start
     envVars:
       - key: NODE_VERSION
