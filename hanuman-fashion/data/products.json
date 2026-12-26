@@ -1,20 +1,5 @@
 [
   {
-    "id": "HF002",
-    "name": "Classic Denim Jacket",
-    "category": "Western Wear",
-    "price": 1299,
-    "oldPrice": 1599,
-    "discount": 19,
-    "image": "https://images.unsplash.com/photo-1543076447-215ad9ba6923?auto=format&fit=crop&w=700&q=80",
-    "sizes": [
-      "M",
-      "L",
-      "XL"
-    ],
-    "stock": 12
-  },
-  {
     "id": "HF003",
     "name": "Festive Silk Saree",
     "category": "Sarees",

@@ -130,13 +130,16 @@ function change(id, n) {
   openCart();
 }
 
-function whatsappCart() {
+function whatsappCart(orderId) {
   if (!cart.length) return;
   let lines = cart.map(x => {
     let p = products.find(y => y.id === x.id) || { name: 'Item', price: 0 };
     return `${p.name} x${x.qty} - ₹${p.price * x.qty}`;
   }).join('\n');
-  location.href = 'https://wa.me/' + WA + '?text=' + encodeURIComponent('Hello Hanuman Fashion! I want to order:\n' + lines);
+  const header = orderId
+    ? `Hello Hanuman Fashion! Order ID: ${orderId}\nI want to order:\n`
+    : 'Hello Hanuman Fashion! I want to order:\n';
+  location.href = 'https://wa.me/' + WA + '?text=' + encodeURIComponent(header + lines);
 }
 
 async function checkout() {
@@ -148,24 +151,16 @@ async function checkout() {
   if (!phone) return;
 
   try {
-    let order = await fetch('/api/orders', {
+    let res = await fetch('/api/orders', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ customer: { name, phone }, items: cart, total })
-    }).then(r => r.json());
+    });
+    let order = await res.json();
+    if (!res.ok) throw new Error(order.error || 'Could not save order.');
 
-    let pay = await fetch('/api/payment/create-order', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ amount: total, receipt: order.id })
-    }).then(r => r.json());
-
-    if (pay.demo) {
-      alert('Order ' + order.id + ' created! Taking you to WhatsApp to complete details.');
-      whatsappCart();
-    } else {
-      alert('Razorpay order created: ' + pay.order.id);
-    }
+    alert('Order ' + order.id + ' placed! Taking you to WhatsApp to confirm details.');
+    whatsappCart(order.id);
   } catch (err) {
     alert('Checkout failed: ' + err.message);
   }

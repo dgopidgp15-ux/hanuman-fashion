@@ -1,25 +1,211 @@
-const http=require('http'),fs=require('fs'),path=require('path'),url=require('url'),crypto=require('crypto');
-const ROOT=__dirname, PUB=path.join(ROOT,'public'), DATA=path.join(ROOT,'data'), UPLOADS=path.join(PUB,'uploads'); if(!fs.existsSync(DATA))fs.mkdirSync(DATA); if(!fs.existsSync(UPLOADS))fs.mkdirSync(UPLOADS,{recursive:true});
-const ADMIN_FILE=path.join(DATA,'admin.json');
-if(!fs.existsSync(ADMIN_FILE)) fs.writeFileSync(ADMIN_FILE, JSON.stringify({username:'admin',password:'admin123',recoveryPin:'7036373089'},null,2));
-const sessions=new Set();
-function adminOk(req){const h=req.headers.authorization||''; return h.startsWith('Bearer ') && sessions.has(h.slice(7));}
-const seed=[{id:'HF001',name:'Elegant Floral Kurti',category:'Kurtis',price:899,oldPrice:1199,discount:25,image:'https://images.unsplash.com/photo-1583391733956-6c78276477e2?auto=format&fit=crop&w=700&q=80',sizes:['S','M','L','XL'],stock:20},{id:'HF002',name:'Classic Denim Jacket',category:'Western Wear',price:1299,oldPrice:1599,discount:19,image:'https://images.unsplash.com/photo-1543076447-215ad9ba6923?auto=format&fit=crop&w=700&q=80',sizes:['M','L','XL'],stock:12},{id:'HF003',name:'Festive Silk Saree',category:'Sarees',price:1899,oldPrice:2499,discount:24,image:'https://images.unsplash.com/photo-1610030469983-98e550d6193c?auto=format&fit=crop&w=700&q=80',sizes:['Free Size'],stock:8},{id:'HF004',name:'Trendy Co-ord Set',category:'New Arrivals',price:1499,oldPrice:1999,discount:25,image:'https://images.unsplash.com/photo-1529139574466-a303027c1d8b?auto=format&fit=crop&w=700&q=80',sizes:['S','M','L'],stock:15}];
-function db(n,seed=[]){let p=path.join(DATA,n);if(!fs.existsSync(p))fs.writeFileSync(p,JSON.stringify(seed,null,2));return JSON.parse(fs.readFileSync(p))}db('products.json',seed);db('orders.json',[]);
-const mime={'.html':'text/html','.css':'text/css','.js':'text/javascript','.json':'application/json','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.svg':'image/svg+xml','.ico':'image/x-icon'};
-function send(res,status,data,type='application/json'){res.writeHead(status,{'Content-Type':type,'Access-Control-Allow-Origin':'*'});if(Buffer.isBuffer(data)||typeof data==='string'){res.end(data);}else{res.end(JSON.stringify(data));}}
-function body(req){return new Promise((resolve,reject)=>{let s='';req.on('data',c=>s+=c);req.on('end',()=>{try{resolve(s?JSON.parse(s):{})}catch(e){reject(e)}})})}
-const server=http.createServer(async(req,res)=>{let u=url.parse(req.url,true),p=u.pathname;
-try{
- if(p==='/api/admin/login'&&req.method==='POST'){let x=await body(req),a=JSON.parse(fs.readFileSync(ADMIN_FILE));if(x.username!==a.username||x.password!==a.password)return send(res,401,{error:'Invalid username or password'});let token=crypto.randomBytes(24).toString('hex');sessions.add(token);return send(res,200,{token})}
- if(p==='/api/admin/forgot'&&req.method==='POST'){let x=await body(req),a=JSON.parse(fs.readFileSync(ADMIN_FILE));if(x.username!==a.username||x.recoveryPin!==a.recoveryPin||!x.newPassword||x.newPassword.length<6)return send(res,400,{error:'Invalid recovery details or password too short'});a.password=x.newPassword;fs.writeFileSync(ADMIN_FILE,JSON.stringify(a,null,2));return send(res,200,{message:'Password reset successfully'})}
- if(p==='/api/products'&&req.method==='GET')return send(res,200,db('products.json'));
- if(p==='/api/products'&&(req.method==='POST')){if(!adminOk(req))return send(res,401,{error:'Admin login required'});let x=await body(req);if(!x.name||!x.price)return send(res,400,{error:'Name and price required'});let a=db('products.json'),n={...x,id:'HF'+crypto.randomBytes(3).toString('hex').toUpperCase(),price:+x.price,oldPrice:+(x.oldPrice||x.price),stock:+(x.stock||0),discount:+(x.discount||0)};a.push(n);fs.writeFileSync(path.join(DATA,'products.json'),JSON.stringify(a,null,2));return send(res,200,n)}
- let m=p.match(/^\/api\/products\/([^/]+)$/);if(m){if((req.method==='PUT'||req.method==='DELETE')&&!adminOk(req))return send(res,401,{error:'Admin login required'});let a=db('products.json'),i=a.findIndex(x=>x.id===m[1]);if(i<0)return send(res,404,{error:'Not found'});if(req.method==='PUT'){a[i]={...a[i],...(await body(req))};fs.writeFileSync(path.join(DATA,'products.json'),JSON.stringify(a,null,2));return send(res,200,a[i])}if(req.method==='DELETE'){a.splice(i,1);fs.writeFileSync(path.join(DATA,'products.json'),JSON.stringify(a,null,2));res.writeHead(204);return res.end()}}
- if(p==='/api/orders'&&req.method==='GET'){if(!adminOk(req))return send(res,401,{error:'Admin login required'});return send(res,200,db('orders.json'));}
- if(p==='/api/orders'&&req.method==='POST'){let x=await body(req),a=db('orders.json'),o={id:'ORD'+Date.now().toString().slice(-8),createdAt:new Date().toISOString(),status:'Pending Payment',...x};a.unshift(o);fs.writeFileSync(path.join(DATA,'orders.json'),JSON.stringify(a,null,2));return send(res,200,o)}
- if(p==='/api/payment/create-order'&&req.method==='POST'){return send(res,200,{demo:true,message:'Payment gateway demo endpoint. Configure Razorpay merchant credentials on your server for live payments.',amount:req.body?.amount})}
- if(p==='/api/upload'&&req.method==='POST'){if(!adminOk(req))return send(res,401,{error:'Admin login required'});let x=await body(req);if(!x.data)return send(res,400,{error:'No image data provided'});let buffer,ext='.jpg';let m=x.data.match(/^data:([A-Za-z-+\/]+);base64,(.+)$/);if(m){let mimeType=m[1].toLowerCase();buffer=Buffer.from(m[2],'base64');if(mimeType.includes('png'))ext='.png';else if(mimeType.includes('webp'))ext='.webp';else if(mimeType.includes('gif'))ext='.gif';else if(mimeType.includes('svg'))ext='.svg';else if(mimeType.includes('jpeg')||mimeType.includes('jpg'))ext='.jpg';}else{buffer=Buffer.from(x.data,'base64');if(x.filename)ext=path.extname(x.filename).toLowerCase()||'.jpg';}let fname='prod_'+Date.now()+'_'+crypto.randomBytes(4).toString('hex')+ext;fs.writeFileSync(path.join(UPLOADS,fname),buffer);return send(res,200,{url:'/uploads/'+fname,filename:fname});}
- let file=p==='/'?'/index.html':p;let fp=path.normalize(path.join(PUB,file));if(fs.existsSync(fp)&&fs.statSync(fp).isDirectory())fp=path.join(fp,'index.html');if(!fp.startsWith(PUB)||!fs.existsSync(fp)||fs.statSync(fp).isDirectory())return send(res,404,'Not found','text/plain');send(res,200,fs.readFileSync(fp),mime[path.extname(fp).toLowerCase()]||'application/octet-stream');
-}catch(e){send(res,500,{error:e.message})}});
-const PORT=process.env.PORT||3000; server.listen(PORT,'0.0.0.0',()=>console.log('Hanuman Fashion: http://localhost:'+PORT+' and http://127.0.0.1:'+PORT));
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const url = require('url');
+const crypto = require('crypto');
+const store = require('./db');
+
+const ROOT = __dirname;
+const PUB = path.join(ROOT, 'public');
+const UPLOADS = path.join(PUB, 'uploads');
+if (!fs.existsSync(UPLOADS)) fs.mkdirSync(UPLOADS, { recursive: true });
+
+async function adminOk(req) {
+  const h = req.headers.authorization || '';
+  if (!h.startsWith('Bearer ')) return false;
+  return store.hasSession(h.slice(7));
+}
+
+const mime = {
+  '.html': 'text/html',
+  '.css': 'text/css',
+  '.js': 'text/javascript',
+  '.json': 'application/json',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon'
+};
+
+function send(res, status, data, type = 'application/json') {
+  res.writeHead(status, { 'Content-Type': type, 'Access-Control-Allow-Origin': '*' });
+  if (Buffer.isBuffer(data) || typeof data === 'string') {
+    res.end(data);
+  } else {
+    res.end(JSON.stringify(data));
+  }
+}
+
+function body(req) {
+  return new Promise((resolve, reject) => {
+    let s = '';
+    req.on('data', c => s += c);
+    req.on('end', () => {
+      try { resolve(s ? JSON.parse(s) : {}); } catch (e) { reject(e); }
+    });
+  });
+}
+
+const server = http.createServer(async (req, res) => {
+  const u = url.parse(req.url, true);
+  const p = u.pathname;
+
+  try {
+    if (p === '/api/health' && req.method === 'GET') {
+      return send(res, 200, { ok: true, db: store.getMode() });
+    }
+
+    if (p === '/api/admin/login' && req.method === 'POST') {
+      const x = await body(req);
+      const a = await store.getAdmin();
+      const uIn = String(x.username ?? '').trim().toLowerCase();
+      const uReal = String(a?.username ?? '').trim().toLowerCase();
+      const pIn = String(x.password ?? '');
+      if (!uIn || !pIn) return send(res, 400, { error: 'Username and password are required.' });
+      if (!a || uIn !== uReal || !store.verifyAdminPassword(pIn, a)) {
+        return send(res, 401, { error: 'Invalid username or password.' });
+      }
+      const token = await store.createSession(a.username);
+      return send(res, 200, { token });
+    }
+
+    if (p === '/api/admin/forgot' && req.method === 'POST') {
+      const x = await body(req);
+      const a = await store.getAdmin();
+      const uIn = String(x.username ?? '').trim().toLowerCase();
+      const uReal = String(a?.username ?? '').trim().toLowerCase();
+      const pinIn = store.normalizePin(x.recoveryPin);
+      const newPass = String(x.newPassword ?? '');
+      if (!uIn) return send(res, 400, { error: 'Username is required.' });
+      if (!pinIn) return send(res, 400, { error: 'Recovery PIN is required.' });
+      if (!a || uIn !== uReal) return send(res, 400, { error: 'Username does not match the admin account.' });
+      if (!store.verifyAdminPin(pinIn, a)) {
+        return send(res, 400, { error: 'Incorrect recovery PIN. Please check and try again.' });
+      }
+      if (newPass.length < 6) return send(res, 400, { error: 'New password must be at least 6 characters.' });
+      await store.updateAdminCredentials(a.username, { newPassword: newPass });
+      await store.clearSessions();
+      return send(res, 200, { message: 'Password reset successfully. You can now log in with your new password.' });
+    }
+
+    if (p === '/api/admin/change-credentials' && req.method === 'POST') {
+      if (!(await adminOk(req))) return send(res, 401, { error: 'Admin login required.' });
+      const x = await body(req);
+      const a = await store.getAdmin();
+      const cur = String(x.currentPassword ?? '');
+      if (!cur) return send(res, 400, { error: 'Current password is required.' });
+      if (!store.verifyAdminPassword(cur, a)) {
+        return send(res, 400, { error: 'Current password is incorrect.' });
+      }
+      const newPass = String(x.newPassword ?? '');
+      const newPin = store.normalizePin(x.newRecoveryPin);
+      if (!newPass && !newPin) {
+        return send(res, 400, { error: 'Enter a new password or a new recovery PIN to update.' });
+      }
+      if (newPass && newPass.length < 6) {
+        return send(res, 400, { error: 'New password must be at least 6 characters.' });
+      }
+      if (newPin && newPin.length < 4) {
+        return send(res, 400, { error: 'Recovery PIN must be at least 4 characters.' });
+      }
+      await store.updateAdminCredentials(a.username, {
+        newPassword: newPass || undefined,
+        newRecoveryPin: newPin || undefined
+      });
+      const currentToken = (req.headers.authorization || '').slice(7);
+      await store.clearSessions(currentToken);
+      return send(res, 200, { message: 'Admin security settings updated successfully.' });
+    }
+
+    if (p === '/api/products' && req.method === 'GET') {
+      return send(res, 200, await store.getProducts());
+    }
+
+    if (p === '/api/products' && req.method === 'POST') {
+      if (!(await adminOk(req))) return send(res, 401, { error: 'Admin login required' });
+      const x = await body(req);
+      if (!x.name || !x.price) return send(res, 400, { error: 'Name and price required' });
+      const created = await store.createProduct(x);
+      return send(res, 200, created);
+    }
+
+    const m = p.match(/^\/api\/products\/([^/]+)$/);
+    if (m) {
+      if ((req.method === 'PUT' || req.method === 'DELETE') && !(await adminOk(req))) {
+        return send(res, 401, { error: 'Admin login required' });
+      }
+      const id = decodeURIComponent(m[1]);
+      if (req.method === 'PUT') {
+        const updated = await store.updateProduct(id, await body(req));
+        if (!updated) return send(res, 404, { error: 'Not found' });
+        return send(res, 200, updated);
+      }
+      if (req.method === 'DELETE') {
+        const removed = await store.deleteProduct(id);
+        if (!removed) return send(res, 404, { error: 'Not found' });
+        res.writeHead(204);
+        return res.end();
+      }
+    }
+
+    if (p === '/api/orders' && req.method === 'GET') {
+      if (!(await adminOk(req))) return send(res, 401, { error: 'Admin login required' });
+      return send(res, 200, await store.getOrders());
+    }
+
+    if (p === '/api/orders' && req.method === 'POST') {
+      const order = await store.createOrder(await body(req));
+      return send(res, 200, order);
+    }
+
+    if (p === '/api/upload' && req.method === 'POST') {
+      if (!(await adminOk(req))) return send(res, 401, { error: 'Admin login required' });
+      const x = await body(req);
+      if (!x.data) return send(res, 400, { error: 'No image data provided' });
+      let buffer;
+      let ext = '.jpg';
+      const imgMatch = x.data.match(/^data:([A-Za-z-+\/]+);base64,(.+)$/);
+      if (imgMatch) {
+        const mimeType = imgMatch[1].toLowerCase();
+        buffer = Buffer.from(imgMatch[2], 'base64');
+        if (mimeType.includes('png')) ext = '.png';
+        else if (mimeType.includes('webp')) ext = '.webp';
+        else if (mimeType.includes('gif')) ext = '.gif';
+        else if (mimeType.includes('svg')) ext = '.svg';
+        else if (mimeType.includes('jpeg') || mimeType.includes('jpg')) ext = '.jpg';
+      } else {
+        buffer = Buffer.from(x.data, 'base64');
+        if (x.filename) ext = path.extname(x.filename).toLowerCase() || '.jpg';
+      }
+      const fname = 'prod_' + Date.now() + '_' + crypto.randomBytes(4).toString('hex') + ext;
+      fs.writeFileSync(path.join(UPLOADS, fname), buffer);
+      return send(res, 200, { url: '/uploads/' + fname, filename: fname });
+    }
+
+    const file = p === '/' ? '/index.html' : p;
+    let fp = path.normalize(path.join(PUB, file));
+    if (fs.existsSync(fp) && fs.statSync(fp).isDirectory()) fp = path.join(fp, 'index.html');
+    if (!fp.startsWith(PUB) || !fs.existsSync(fp) || fs.statSync(fp).isDirectory()) {
+      return send(res, 404, 'Not found', 'text/plain');
+    }
+    send(res, 200, fs.readFileSync(fp), mime[path.extname(fp).toLowerCase()] || 'application/octet-stream');
+  } catch (e) {
+    send(res, 500, { error: e.message });
+  }
+});
+
+const PORT = process.env.PORT || 3000;
+
+async function start() {
+  await store.initDb();
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`Hanuman Fashion: http://localhost:${PORT} and http://127.0.0.1:${PORT} (db: ${store.getMode()})`);
+  });
+}
+
+start().catch(err => {
+  console.error('[DB] Failed to start server:', err);
+  process.exit(1);
+});

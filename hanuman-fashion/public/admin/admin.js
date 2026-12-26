@@ -1,9 +1,30 @@
 let currentProducts = [];
 
+function showMsg(id, text, type = 'error') {
+  const el = document.getElementById(id);
+  if (!el) return;
+  if (!text) {
+    el.className = 'msg hidden';
+    el.textContent = '';
+    return;
+  }
+  el.className = 'msg ' + type;
+  el.textContent = text;
+}
+
+function togglePw(id, btn) {
+  const input = document.getElementById(id);
+  if (!input) return;
+  const showing = input.type === 'text';
+  input.type = showing ? 'password' : 'text';
+  if (btn) btn.textContent = showing ? 'Show' : 'Hide';
+}
+
 async function login() {
   const username = document.getElementById('user').value.trim();
   const password = document.getElementById('pass').value;
-  if (!username || !password) return alert('Please enter username and password');
+  showMsg('loginMsg', '');
+  if (!username || !password) return showMsg('loginMsg', 'Please enter username and password.');
 
   try {
     const r = await fetch('/api/admin/login', {
@@ -12,29 +33,49 @@ async function login() {
       body: JSON.stringify({ username, password })
     });
     const d = await r.json();
-    if (!r.ok) return alert(d.error || 'Login failed');
+    if (!r.ok) return showMsg('loginMsg', d.error || 'Login failed.');
     sessionStorage.hfToken = d.token;
     start();
   } catch (err) {
-    alert('Server error during login: ' + err.message);
+    showMsg('loginMsg', 'Server error during login: ' + err.message);
   }
 }
 
 function showForgot() {
-  document.getElementById('login').querySelector('.box').classList.add('hidden');
+  const currentUser = document.getElementById('user').value.trim();
+  const fuser = document.getElementById('fuser');
+  if (currentUser && !fuser.value.trim()) fuser.value = currentUser;
+  document.getElementById('pin').value = '';
+  document.getElementById('newpass').value = '';
+  document.getElementById('confirmpass').value = '';
+  showMsg('forgotMsg', '');
+  showMsg('loginMsg', '');
+  document.getElementById('loginBox').classList.add('hidden');
   document.getElementById('forgot').classList.remove('hidden');
 }
 
 function showLogin() {
+  showMsg('forgotMsg', '');
   document.getElementById('forgot').classList.add('hidden');
-  document.getElementById('login').querySelector('.box').classList.remove('hidden');
+  document.getElementById('loginBox').classList.remove('hidden');
 }
 
 async function forgotPassword() {
   const username = document.getElementById('fuser').value.trim();
-  const recoveryPin = document.getElementById('pin').value.trim();
+  const recoveryPin = document.getElementById('pin').value.replace(/[\s-]+/g, '');
   const newPassword = document.getElementById('newpass').value;
-  if (!username || !recoveryPin || !newPassword) return alert('All fields are required');
+  const confirmPassword = document.getElementById('confirmpass').value;
+  showMsg('forgotMsg', '');
+
+  if (!username || !recoveryPin || !newPassword || !confirmPassword) {
+    return showMsg('forgotMsg', 'All fields are required.');
+  }
+  if (newPassword.length < 6) {
+    return showMsg('forgotMsg', 'New password must be at least 6 characters.');
+  }
+  if (newPassword !== confirmPassword) {
+    return showMsg('forgotMsg', 'New password and confirm password do not match.');
+  }
 
   try {
     const r = await fetch('/api/admin/forgot', {
@@ -43,10 +84,79 @@ async function forgotPassword() {
       body: JSON.stringify({ username, recoveryPin, newPassword })
     });
     const d = await r.json();
-    alert(d.message || d.error);
-    if (r.ok) showLogin();
+    if (!r.ok) return showMsg('forgotMsg', d.error || 'Could not reset password.');
+    document.getElementById('user').value = username;
+    document.getElementById('pass').value = '';
+    showLogin();
+    showMsg('loginMsg', d.message || 'Password reset successfully.', 'success');
   } catch (err) {
-    alert('Failed to reset password: ' + err.message);
+    showMsg('forgotMsg', 'Failed to reset password: ' + err.message);
+  }
+}
+
+function toggleSecurity(forceOpen) {
+  const panel = document.getElementById('securityPanel');
+  const shouldOpen = typeof forceOpen === 'boolean' ? forceOpen : panel.classList.contains('hidden');
+  panel.classList.toggle('hidden', !shouldOpen);
+  if (shouldOpen) {
+    showMsg('secMsg', '');
+    document.getElementById('curPass').value = '';
+    document.getElementById('secNewPass').value = '';
+    document.getElementById('secConfirmPass').value = '';
+    document.getElementById('secNewPin').value = '';
+    panel.scrollIntoView({ behavior: 'smooth' });
+  }
+}
+
+async function saveSecurity() {
+  const currentPassword = document.getElementById('curPass').value;
+  const newPassword = document.getElementById('secNewPass').value;
+  const confirmPassword = document.getElementById('secConfirmPass').value;
+  const newRecoveryPin = document.getElementById('secNewPin').value.replace(/[\s-]+/g, '');
+  showMsg('secMsg', '');
+
+  if (!currentPassword) return showMsg('secMsg', 'Please enter your current password.');
+  if (!newPassword && !newRecoveryPin) {
+    return showMsg('secMsg', 'Enter a new password or a new recovery PIN to update.');
+  }
+  if (newPassword && newPassword.length < 6) {
+    return showMsg('secMsg', 'New password must be at least 6 characters.');
+  }
+  if (newPassword && newPassword !== confirmPassword) {
+    return showMsg('secMsg', 'New password and confirm password do not match.');
+  }
+  if (newRecoveryPin && newRecoveryPin.length < 4) {
+    return showMsg('secMsg', 'Recovery PIN must be at least 4 characters.');
+  }
+
+  const btn = document.getElementById('secSaveBtn');
+  const prev = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Updating...';
+
+  try {
+    const r = await fetch('/api/admin/change-credentials', {
+      method: 'POST',
+      headers: auth(),
+      body: JSON.stringify({ currentPassword, newPassword, newRecoveryPin })
+    });
+    const d = await r.json();
+    if (r.status === 401) {
+      alert('Session expired. Please log in again.');
+      logout();
+      return;
+    }
+    if (!r.ok) return showMsg('secMsg', d.error || 'Update failed.');
+    document.getElementById('curPass').value = '';
+    document.getElementById('secNewPass').value = '';
+    document.getElementById('secConfirmPass').value = '';
+    document.getElementById('secNewPin').value = '';
+    showMsg('secMsg', d.message || 'Security settings updated.', 'success');
+  } catch (err) {
+    showMsg('secMsg', 'Network error: ' + err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = prev;
   }
 }
 

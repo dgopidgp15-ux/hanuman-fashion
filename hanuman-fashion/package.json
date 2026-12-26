@@ -1,1 +1,1 @@
-{"name":"hanuman-fashion","version":"1.0.0","private":true,"scripts":{"start":"node server.js"}}
+{"name":"hanuman-fashion","version":"1.0.0","private":true,"scripts":{"start":"node server.js"},"dependencies":{"mongodb":"^8.0.0"}}

@@ -29,8 +29,22 @@ Customers can use WhatsApp support or order their cart directly.
 - Stock and discount control
 - View orders
 
-## Payment gateway
-The project includes a payment endpoint placeholder for Razorpay. For live payments, create the shop owner's Razorpay merchant account and configure server-side credentials. Never put the Razorpay secret key in frontend JavaScript.
+## Orders
+Checkout saves orders directly to MongoDB (with status `Pending Confirmation`) and redirects the customer to WhatsApp with the order ID and cart items to confirm delivery and payment directly with the shop owner. No Razorpay account or API keys are required.
+
+## Database (MongoDB)
+The server uses MongoDB via `db.js` and the official `mongodb` driver.
+
+1. Copy `.env.example` to `.env`.
+2. Set `MONGODB_URI` to your MongoDB Atlas (or local MongoDB) connection string.
+3. Optional: set `MONGODB_DB` (defaults to the database name in your URI, or `hanuman_fashion`).
+4. Run `npm start`.
+
+On first connect, empty MongoDB collections (`products`, `orders`, `admins`) are automatically seeded from `data/*.json`, and admin passwords and recovery PINs are stored hashed with `scrypt`. Login sessions are persisted in a `sessions` collection with a 7-day TTL.
+
+Check `http://localhost:3000/api/health` to confirm `{ "ok": true, "db": "mongodb" }`.
+
+If `MONGODB_URI` is not set, the server temporarily falls back to the local JSON files in `data/` and prints a warning on startup.
 
 ## Data
-Demo products and orders are stored in JSON files under `data/`. A production deployment should use a database and stronger authentication.
+Product image uploads are saved under `public/uploads/`. For cloud deployments, mount a persistent volume for `public/uploads/` or move uploads to object storage.

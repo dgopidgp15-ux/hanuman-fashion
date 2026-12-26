@@ -9,29 +9,46 @@
 <body>
   <!-- Login Screen -->
   <div class="login" id="login">
-    <div class="box">
+    <div class="box" id="loginBox">
       <h1>Hanuman Fashion</h1>
       <p style="color:#777;margin:0 0 16px;">Admin Panel</p>
-      <input id="user" placeholder="Username (admin)">
-      <input id="pass" type="password" placeholder="Password (admin123)">
-      <button style="width:100%;margin-top:10px;" onclick="login()">Login to Dashboard</button>
+      <div id="loginMsg" class="msg hidden"></div>
+      <form onsubmit="event.preventDefault();login()" autocomplete="off">
+        <input id="user" placeholder="Username" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
+        <div class="pw-wrap">
+          <input id="pass" type="password" placeholder="Password" autocomplete="new-password">
+          <button type="button" class="pw-toggle" onclick="togglePw('pass', this)">Show</button>
+        </div>
+        <button type="submit" style="width:100%;margin-top:10px;">Login to Dashboard</button>
+      </form>
       <div style="text-align:center;margin-top:12px;">
-        <button class="linkbtn" onclick="showForgot()">Forgot password?</button>
+        <button type="button" class="linkbtn" onclick="showForgot()">Forgot password?</button>
       </div>
-      <small>Default credentials: <b>admin</b> / <b>admin123</b></small>
     </div>
 
     <div class="box hidden" id="forgot">
       <h1>Reset Password</h1>
       <p style="color:#777;margin:0 0 16px;">Use your admin recovery PIN.</p>
-      <input id="fuser" placeholder="Username">
-      <input id="pin" type="password" placeholder="Recovery PIN (7036373089)">
-      <input id="newpass" type="password" placeholder="New password (6+ characters)">
-      <button style="width:100%;margin-top:10px;" onclick="forgotPassword()">Reset password</button>
+      <div id="forgotMsg" class="msg hidden"></div>
+      <form onsubmit="event.preventDefault();forgotPassword()" autocomplete="off">
+        <input id="fuser" placeholder="Username" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
+        <div class="pw-wrap">
+          <input id="pin" type="password" placeholder="Recovery PIN" autocomplete="new-password">
+          <button type="button" class="pw-toggle" onclick="togglePw('pin', this)">Show</button>
+        </div>
+        <div class="pw-wrap">
+          <input id="newpass" type="password" placeholder="New password (6+ characters)" autocomplete="new-password">
+          <button type="button" class="pw-toggle" onclick="togglePw('newpass', this)">Show</button>
+        </div>
+        <div class="pw-wrap">
+          <input id="confirmpass" type="password" placeholder="Confirm new password" autocomplete="new-password">
+          <button type="button" class="pw-toggle" onclick="togglePw('confirmpass', this)">Show</button>
+        </div>
+        <button type="submit" style="width:100%;margin-top:10px;">Reset password</button>
+      </form>
       <div style="text-align:center;margin-top:12px;">
-        <button class="secondary" onclick="showLogin()" style="width:100%;">Back to login</button>
+        <button type="button" class="secondary" onclick="showLogin()" style="width:100%;">Back to login</button>
       </div>
-      <small>Default Recovery PIN: <b>7036373089</b></small>
     </div>
   </div>
 
@@ -42,7 +59,10 @@
         <b>HANUMAN FASHION</b>
         <a href="/" target="_blank" class="store-link">View Store ↗</a>
       </div>
-      <button onclick="logout()">Logout</button>
+      <div class="header-actions">
+        <button type="button" class="header-sec" onclick="toggleSecurity()">Password &amp; PIN</button>
+        <button type="button" onclick="logout()">Logout</button>
+      </div>
     </header>
 
     <section>
@@ -66,6 +86,46 @@
         <div>
           <small>Store Status</small>
           <b style="color:#16a34a;">● LIVE</b>
+        </div>
+      </div>
+
+      <!-- Security Settings Panel -->
+      <div id="securityPanel" class="panel hidden">
+        <h2>Change Password &amp; Recovery PIN</h2>
+        <div id="secMsg" class="msg hidden"></div>
+        <div class="form-grid">
+          <div class="form-group full-col">
+            <label for="curPass">Current Password *</label>
+            <div class="pw-wrap">
+              <input id="curPass" type="password" placeholder="Enter current password" autocomplete="new-password">
+              <button type="button" class="pw-toggle" onclick="togglePw('curPass', this)">Show</button>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="secNewPass">New Password (leave blank to keep current)</label>
+            <div class="pw-wrap">
+              <input id="secNewPass" type="password" placeholder="6+ characters" autocomplete="new-password">
+              <button type="button" class="pw-toggle" onclick="togglePw('secNewPass', this)">Show</button>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="secConfirmPass">Confirm New Password</label>
+            <div class="pw-wrap">
+              <input id="secConfirmPass" type="password" placeholder="Re-enter new password" autocomplete="new-password">
+              <button type="button" class="pw-toggle" onclick="togglePw('secConfirmPass', this)">Show</button>
+            </div>
+          </div>
+          <div class="form-group full-col">
+            <label for="secNewPin">New Recovery PIN (leave blank to keep current)</label>
+            <div class="pw-wrap">
+              <input id="secNewPin" type="password" placeholder="4+ characters (e.g. a phone number or secret PIN)" autocomplete="off">
+              <button type="button" class="pw-toggle" onclick="togglePw('secNewPin', this)">Show</button>
+            </div>
+          </div>
+        </div>
+        <div class="form-actions">
+          <button type="button" id="secSaveBtn" onclick="saveSecurity()">Update Security Settings</button>
+          <button type="button" class="secondary" onclick="toggleSecurity(false)">Close</button>
         </div>
       </div>
 
